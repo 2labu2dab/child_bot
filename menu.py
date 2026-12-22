@@ -9,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 KNOWLEDGE = ROOT / "knowledge.json"
 TEXT_LIMIT = 4000
+URL_LIMIT = 2048
+DEFAULT_SPECIALIST_URL = "https://forms.yandex.ru/u/6b28e8c1c45c07a457e29a2d/"
 
 
 def esc(text: str) -> str:
@@ -19,11 +21,31 @@ def load_knowledge() -> dict:
     return json.loads(KNOWLEDGE.read_text(encoding="utf-8"))
 
 
-def specialist_url() -> str:
-    url = os.environ.get("SPECIALIST_URL", "").strip()
+def normalize_url(url: str) -> str:
+    url = (url or "").strip()
+    if not url or " " in url or len(url) > URL_LIMIT:
+        return ""
     if url.startswith("http://") or url.startswith("https://"):
         return url
     return ""
+
+
+def specialist_url_from(data: dict) -> str:
+    saved = normalize_url(str(data.get("specialist_url") or ""))
+    if saved:
+        return saved
+    env_url = normalize_url(os.environ.get("SPECIALIST_URL", ""))
+    if env_url:
+        return env_url
+    return DEFAULT_SPECIALIST_URL
+
+
+def specialist_url(catalog: Catalog | None = None) -> str:
+    if catalog is not None:
+        saved = normalize_url(getattr(catalog, "specialist_url", ""))
+        if saved:
+            return saved
+    return specialist_url_from({})
 
 
 class Catalog:
@@ -31,14 +53,20 @@ class Catalog:
         data = data if data is not None else load_knowledge()
         self.garden = data["garden"]
         self.rubrics = data["rubrics"]
+        self.specialist_url = specialist_url_from(data)
 
     def reload(self) -> None:
         data = load_knowledge()
         self.garden = data["garden"]
         self.rubrics = data["rubrics"]
+        self.specialist_url = specialist_url_from(data)
 
     def save(self) -> None:
-        payload = {"garden": self.garden, "rubrics": self.rubrics}
+        payload = {
+            "garden": self.garden,
+            "specialist_url": self.specialist_url,
+            "rubrics": self.rubrics,
+        }
         tmp = KNOWLEDGE.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(KNOWLEDGE)
@@ -62,7 +90,7 @@ class Catalog:
         rows: list[list[dict]] = []
         for index, rubric in enumerate(self.rubrics):
             rows.append([callback(rubric["title"], f"r:{index}")])
-        url = specialist_url()
+        url = specialist_url(self)
         if url:
             rows.append([link("Запись к специалисту", url)])
         else:
@@ -107,7 +135,7 @@ class Catalog:
         return {"text": text, "rows": rows}
 
     def notice_for(self, payload: str) -> str | None:
-        if payload == "spec" and not specialist_url():
+        if payload == "spec" and not specialist_url(self):
             return "Ссылку на запись добавим совсем скоро."
         return None
 

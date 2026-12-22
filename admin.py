@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from admins import load_ids, save_ids
-from menu import TEXT_LIMIT, Catalog, callback, esc
+from menu import TEXT_LIMIT, URL_LIMIT, Catalog, callback, esc, normalize_url, specialist_url
 
 ALLOWED_TAG = re.compile(r"</?(?:b|i|blockquote)>", re.IGNORECASE)
 
@@ -51,10 +51,11 @@ def home(user_id: int) -> dict:
         "text": (
             "<h1>Редактирование</h1>\n\n"
             f"Вы вошли как администратор. Ваш id: <b>{user_id}</b>.\n\n"
-            "Здесь можно менять рубрики и тексты, добавлять админов и открыть инструкцию."
+            "Здесь можно менять рубрики и тексты, ссылку на запись, добавлять админов и открыть инструкцию."
         ),
         "rows": [
             [callback("Рубрики", "adm:rubrics")],
+            [callback("Запись к специалисту", "adm:spec")],
             [callback("Админы", "adm:admins")],
             [callback("Инструкция", "adm:help")],
             [callback("В меню бота", "home")],
@@ -74,6 +75,10 @@ def help_screen(user_id: int) -> dict:
         "5. «Добавить тему»: сначала название, затем текст темы.\n"
         "6. Новый текст пришлите одним сообщением. Старый текст заменится целиком.\n"
         "7. Удаление всегда спрашивает подтверждение.\n\n"
+        "<b>Запись к специалисту</b>\n"
+        "Откройте «Запись к специалисту» и нажмите «Заменить ссылку».\n"
+        "Пришлите новую ссылку одним сообщением. Она должна начинаться с https://\n"
+        "После сохранения кнопка в главном меню откроет уже новую форму.\n\n"
         "<b>Оформление текста</b>\n"
         "Так же, как в уже загруженных статьях:\n"
         "жирный — &lt;b&gt;важная мысль&lt;/b&gt;\n"
@@ -149,6 +154,22 @@ def topic_screen(catalog: Catalog, rubric_index: int, article_index: int) -> dic
     }
 
 
+def specialist_screen(catalog: Catalog) -> dict:
+    url = specialist_url(catalog)
+    return {
+        "text": (
+            "<b>Запись к специалисту</b>\n\n"
+            "Сейчас кнопка в главном меню открывает эту ссылку:\n"
+            f"{esc(url)}\n\n"
+            "Чтобы заменить её, нажмите «Заменить ссылку» и пришлите новый адрес."
+        ),
+        "rows": [
+            [callback("Заменить ссылку", "adm:espec")],
+            [callback("Назад", "adm")],
+        ],
+    }
+
+
 def admins_screen() -> dict:
     ids = load_ids()
     lines = ["<b>Админы</b>", "", "Сейчас доступ есть у:"]
@@ -186,6 +207,13 @@ def click(catalog: Catalog, user_id: int, payload: str) -> tuple[dict, dict | No
         return prompt("Пришлите название новой рубрики. Так она будет называться на кнопке.", "adm:rubrics"), {
             "action": "new_rubric_title"
         }
+    if payload == "adm:spec":
+        return specialist_screen(catalog), None
+    if payload == "adm:espec":
+        return prompt(
+            "Пришлите новую ссылку на запись одним сообщением.\nОна должна начинаться с https://",
+            "adm:spec",
+        ), {"action": "specialist_url"}
     if payload == "adm:admins":
         return admins_screen(), None
     if payload == "adm:addadmin":
@@ -337,6 +365,16 @@ def take_text(catalog: Catalog, pending: dict, text: str) -> tuple[dict, dict | 
         catalog.rubrics[rubric_index]["articles"][article_index]["title"] = text
         catalog.save()
         return topic_screen(catalog, rubric_index, article_index), None
+    if action == "specialist_url":
+        url = normalize_url(text)
+        if not url:
+            return prompt(
+                f"Нужна ссылка, которая начинается с https:// или http://, без пробелов и не длиннее {URL_LIMIT} символов. Пришлите ещё раз.",
+                "adm:spec",
+            ), pending
+        catalog.specialist_url = url
+        catalog.save()
+        return specialist_screen(catalog), None
     if action == "add_admin":
         if not text.isdigit():
             return prompt("Нужно одно число — id пользователя. Пришлите ещё раз.", "adm:admins"), pending
