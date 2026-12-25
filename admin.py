@@ -173,7 +173,7 @@ def specialist_screen(catalog: Catalog) -> dict:
 def admins_screen() -> dict:
     ids = load_ids()
     lines = ["<b>Админы</b>", "", "Сейчас доступ есть у:"]
-    lines.extend(f"• {item}" for item in ids)
+    lines.extend(f"— {item}" for item in ids)
     rows = [[callback("Добавить", "adm:addadmin")]]
     for item in ids:
         rows.append([callback(f"Удалить {item}", f"adm:rm:{item}")])

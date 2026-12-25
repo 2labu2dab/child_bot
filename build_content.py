@@ -205,7 +205,7 @@ def block_html(para: dict) -> str:
         return f"<b>{esc(text)}</b>"
     if para["list"] or text.startswith("- ") or text.startswith("• "):
         cleaned = re.sub(r"^[-•]\s*", "", text)
-        return "• " + esc(cleaned)
+        return "— " + esc(cleaned)
     if re.match(r"^[—–-]\s+\S", text) and len(text) <= 220:
         return f"<b>{esc(text)}</b>"
     return body
